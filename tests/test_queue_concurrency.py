@@ -28,7 +28,7 @@ class TestNoDoubleClaim(unittest.TestCase):
         # --- Setup: insert NUM_JOBS pending jobs ---
         setup_conn = get_connection(self.db_path)
         for i in range(NUM_JOBS):
-            submit_job(setup_conn, "noop", '{"n": %d}' % i, priority=i % 5)
+            submit_job(setup_conn, "noop", f'{{"i": {i}}}', priority=i % 5)
         setup_conn.close()
 
         # --- Each thread claims jobs in a loop until none remain ---
