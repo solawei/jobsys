@@ -1,6 +1,6 @@
 import unittest
 
-import jobsys.handlers  # triggers registration of all handlers
+import jobsys.handlers  # noqa: F401
 from jobsys.registry import JOB_HANDLERS, get_handler
 
 

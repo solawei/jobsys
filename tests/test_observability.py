@@ -1,26 +1,18 @@
-import os
-import tempfile
 import unittest
 
-from jobsys.db import get_connection, init_db
 from jobsys.queue import submit_job, claim_next_job, mark_done, mark_failed
 from jobsys.observability import get_status_counts, ALL_STATUSES
+from tests.base import JobsysTestCase
 
 
-class TestStatusCounts(unittest.TestCase):
+class TestStatusCounts(JobsysTestCase):
     def setUp(self):
-        fd, self.db_path = tempfile.mkstemp(suffix=".db")
-        os.close(fd)
-        os.remove(self.db_path)
-        init_db(self.db_path)
-        self.conn = get_connection(self.db_path)
+        super().setUp()
+        self.conn = self._open_conn()
 
     def tearDown(self):
         self.conn.close()
-        for suffix in ("", "-wal", "-shm"):
-            path = self.db_path + suffix
-            if os.path.exists(path):
-                os.remove(path)
+        super().tearDown()
 
     def test_empty_db_shows_all_statuses_at_zero(self):
         counts = get_status_counts(self.conn)
@@ -36,7 +28,7 @@ class TestStatusCounts(unittest.TestCase):
 
         claimed = claim_next_job(self.conn, "worker-1")
         self.assertEqual(claimed["id"], pending_id_1)
-        mark_failed(self.conn, claimed["id"], "will retry")
+        mark_failed(self.conn, claimed["id"], "will retry")  # goes back to pending
 
         claimed = claim_next_job(self.conn, "worker-1")
         self.assertEqual(claimed["id"], pending_id_2)
@@ -44,6 +36,7 @@ class TestStatusCounts(unittest.TestCase):
 
         claimed = claim_next_job(self.conn, "worker-1")
         self.assertEqual(claimed["id"], running_id)
+        # leave this one running
 
         claimed = claim_next_job(self.conn, "worker-1")
         self.assertEqual(claimed["id"], done_id)
@@ -59,6 +52,7 @@ class TestStatusCounts(unittest.TestCase):
         self.assertEqual(counts["done"], 1)
         self.assertEqual(counts["dead_letter"], 1)
         self.assertEqual(counts["failed"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

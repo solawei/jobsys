@@ -1,25 +1,17 @@
-import os
-import tempfile
 import unittest
 
-from jobsys.db import get_connection, init_db
 from jobsys.queue import submit_job, claim_next_job, mark_done, mark_failed, compute_backoff
+from tests.base import JobsysTestCase
 
 
-class TestMarkDone(unittest.TestCase):
+class TestMarkDone(JobsysTestCase):
     def setUp(self):
-        fd, self.db_path = tempfile.mkstemp(suffix=".db")
-        os.close(fd)
-        os.remove(self.db_path)
-        init_db(self.db_path)
-        self.conn = get_connection(self.db_path)
+        super().setUp()
+        self.conn = self._open_conn()
 
     def tearDown(self):
         self.conn.close()
-        for suffix in ("", "-wal", "-shm"):
-            path = self.db_path + suffix
-            if os.path.exists(path):
-                os.remove(path)
+        super().tearDown()
 
     def test_mark_done_sets_status_and_result(self):
         job_id = submit_job(self.conn, "noop", "{}")
@@ -50,25 +42,19 @@ class TestComputeBackoff(unittest.TestCase):
         self.assertEqual(compute_backoff(50, base_delay=2, max_delay=300), 300)
 
 
-class TestMarkFailed(unittest.TestCase):
+class TestMarkFailed(JobsysTestCase):
     def setUp(self):
-        fd, self.db_path = tempfile.mkstemp(suffix=".db")
-        os.close(fd)
-        os.remove(self.db_path)
-        init_db(self.db_path)
-        self.conn = get_connection(self.db_path)
+        super().setUp()
+        self.conn = self._open_conn()
 
     def tearDown(self):
         self.conn.close()
-        for suffix in ("", "-wal", "-shm"):
-            path = self.db_path + suffix
-            if os.path.exists(path):
-                os.remove(path)
+        super().tearDown()
 
     def test_retry_then_eventually_dead_letters(self):
         job_id = submit_job(self.conn, "flaky", "{}", max_attempts=3)
 
-        # --- Attempt 1: claim, fail, expect it goes back to pending ---
+        # Attempt 1: claim, fail, expect it goes back to pending
         claimed = claim_next_job(self.conn, "worker-1")
         self.assertEqual(claimed["attempts"], 1)
         mark_failed(self.conn, job_id, "boom 1")
@@ -77,11 +63,11 @@ class TestMarkFailed(unittest.TestCase):
         self.assertEqual(row["status"], "pending")
         self.assertGreater(row["next_run_at"], row["updated_at"])  # scheduled into the future
 
-        # Force it eligible now, to simulate time passing (real system would just wait)
+        # Force it eligible now
         self.conn.execute("UPDATE jobs SET next_run_at = 0 WHERE id = ?", (job_id,))
         self.conn.commit()
 
-        # --- Attempt 2: claim, fail again, still under max_attempts ---
+        # Attempt 2: claim, fail again, still under max_attempts
         claimed = claim_next_job(self.conn, "worker-1")
         self.assertEqual(claimed["attempts"], 2)
         mark_failed(self.conn, job_id, "boom 2")
@@ -92,7 +78,7 @@ class TestMarkFailed(unittest.TestCase):
         self.conn.execute("UPDATE jobs SET next_run_at = 0 WHERE id = ?", (job_id,))
         self.conn.commit()
 
-        # --- Attempt 3: claim, fail again -- this hits max_attempts, should dead-letter ---
+        # Attempt 3: claim, fail again -> this hits max_attempts, should dead-letter
         claimed = claim_next_job(self.conn, "worker-1")
         self.assertEqual(claimed["attempts"], 3)
         mark_failed(self.conn, job_id, "boom 3")
